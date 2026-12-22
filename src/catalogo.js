@@ -141,6 +141,27 @@ export function alternativas(nome) {
   return [...s].filter(x => x !== nome);
 }
 
+// Grupos musculares no formato do app Evolução (só o principal de cada exercício).
+const MUSCULOS = [
+  [/supino|crucifixo(?! invertido)|crossover|peck/i, 'Peito'],
+  [/tr[ií]ceps/i, 'Tríceps'],
+  [/puxada|barra fixa|remada|pullover/i, 'Dorsal'],
+  [/rosca/i, 'Bíceps'],
+  [/desenvolvimento|eleva[cç][aã]o (lateral|frontal)/i, 'Ombro'],
+  [/crucifixo invertido/i, 'Posterior de ombro'],
+  [/encolhimento/i, 'Trapézio'],
+  [/agachamento|leg press|hack|extensora|afundo|b[uú]lgaro/i, 'Quadríceps'],
+  [/stiff|flexora/i, 'Posterior'],
+  [/gl[uú]teo|p[eé]lvica|abdutora|sum[oô]|afundo|b[uú]lgaro/i, 'Glúteo'],
+  [/adutora/i, 'Quadríceps'],
+  [/panturrilha/i, 'Panturrilha'],
+  [/abdominal|prancha/i, 'Abdômen'],
+];
+export function musculos(nome) {
+  if (/panturrilha/i.test(nome)) return ['Panturrilha'];
+  return [...new Set(MUSCULOS.filter(([re]) => re.test(nome)).map(([, g]) => g))];
+}
+
 // Peso total levantado numa série, a partir do que foi anotado.
 export function total(carga, kg, barra) {
   const k = +kg || 0;

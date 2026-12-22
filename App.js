@@ -7,7 +7,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFonts, Archivo_400Regular, Archivo_700Bold, Archivo_800ExtraBold } from '@expo-google-fonts/archivo';
 import { PLANS, CARDIO, CTYPES } from './src/data';
-import { CARGA, info, alternativas, total, MET_MUSCULACAO, metCardio, kcal } from './src/catalogo';
+import { CARGA, info, alternativas, total, musculos, MET_MUSCULACAO, metCardio, kcal } from './src/catalogo';
 import Figure from './src/Figure';
 import { ler, mudar, quemSou } from './src/hub';
 
@@ -72,9 +72,11 @@ function Main() {
   const [msg, setMsg] = useState('');
   const [sure, setSure] = useState(null);
   const [trocando, setTrocando] = useState(null);
+  const [evo, setEvo] = useState(null); // dias do app Evolução de quem entrou (null: sem acesso)
   const scroller = useRef(null);
 
   const usar = d => { if (d) { setLogs(d.logs || []); setConfig(d.config || {}); } };
+  const lerEvo = () => ler('evolucao').then(d => setEvo(d.dados?.days || {})).catch(() => {});
 
   useEffect(() => {
     (async () => {
@@ -86,7 +88,7 @@ function Main() {
       if (eu) {
         setMe(eu);
         const k = planoDe(eu);
-        if (k) setUser(k);
+        if (k) { setUser(k); await lerEvo(); }
       } else {
         setMeErro(true);
         setUser(PLANS[st.user] ? st.user : 'lucas');
@@ -97,10 +99,10 @@ function Main() {
   useEffect(() => { if (ready) keep('treino.state', { user, day, drafts }); }, [ready, user, day, drafts]);
 
   useEffect(() => {
-    const ver = () => { if (!document.hidden) ler('treino').then(d => usar(d.dados)).catch(() => {}); };
+    const ver = () => { if (!document.hidden) { ler('treino').then(d => usar(d.dados)).catch(() => {}); if (meu) lerEvo(); } };
     document.addEventListener('visibilitychange', ver);
     return () => document.removeEventListener('visibilitychange', ver);
-  }, []);
+  });
 
   const meu = me ? planoDe(me) : null;
   const plan = PLANS[user];
@@ -145,8 +147,36 @@ function Main() {
     return m >= 1 && m <= 240 ? m : 0;
   })();
   const minTreino = +dr.dur || minAuto || Math.round(series * 2.5);
-  const kcalTreino = kcal(MET_MUSCULACAO, cfg.peso, minTreino);
-  const kcalCardio = cur === CARDIO ? kcal(metCardio(dr.tipo, dr.min, dr.km), cfg.peso, +dr.min) : 0;
+  // Peso: a última pesagem no app Evolução; sem ela, o que a pessoa digitou aqui.
+  const pesoEvo = (() => {
+    if (!meu || !evo) return null;
+    const d = Object.keys(evo).filter(k => k <= today() && +evo[k].peso > 0).sort().pop();
+    return d ? { kg: +evo[d].peso, date: d } : null;
+  })();
+  const peso = pesoEvo ? pesoEvo.kg : +cfg.peso || 0;
+  const kcalTreino = kcal(MET_MUSCULACAO, peso, minTreino);
+  const kcalCardio = cur === CARDIO ? kcal(metCardio(dr.tipo, dr.min, dr.km), peso, +dr.min) : 0;
+
+  // O que um treino soma no dia do Evolução, e como desfazer ao apagar.
+  async function somarNoEvo(entry, sinal) {
+    const a = entry.evo;
+    let novos = [];
+    await mudar('evolucao', () => ({}), d => {
+      d.days = d.days || {};
+      const dia = { ...(d.days[entry.date] || {}) };
+      for (const k of ['series', 'exKcal', 'cardio', 'caminhada']) {
+        if (!a[k]) continue;
+        const v = (+dia[k] || 0) + sinal * a[k];
+        if (v > 0) dia[k] = v; else delete dia[k];
+      }
+      const g = dia.grupos || [];
+      if (sinal > 0) { novos = (a.grupos || []).filter(x => !g.includes(x)); if (novos.length) dia.grupos = [...g, ...novos]; }
+      else { const r = g.filter(x => !(a.novos || []).includes(x)); if (r.length) dia.grupos = r; else delete dia.grupos; }
+      if (Object.keys(dia).length) d.days[entry.date] = dia; else delete d.days[entry.date];
+      setEvo(d.days);
+    });
+    return novos;
+  }
 
   function pickUser(u) { setUser(u); setMsg(''); setSure(null); setTrocando(null); scroller.current?.scrollTo({ y: 0, animated: false }); }
   function pickDay(id) { setDay(d => ({ ...d, [user]: id })); setMsg(''); setTrocando(null); scroller.current?.scrollTo({ y: 0, animated: false }); }
@@ -183,19 +213,31 @@ function Main() {
     }
     const entry = { id: user + '-' + Date.now(), user, day: cur.id, date: today(), ts: Date.now(), items, ...extra };
     salvando.current = true; setMsg('Salvando…');
+    // Leva para o dia do Evolução: séries, gasto, minutos de cardio e grupos treinados.
+    let aviso = '';
+    if (meu && evo) {
+      entry.evo = cur === CARDIO
+        ? { exKcal: extra.kcal || 0, [dr.tipo === 'Caminhada' ? 'caminhada' : 'cardio']: +dr.min }
+        : { series: items.reduce((a, it) => a + it.sets.length, 0), exKcal: extra.kcal || 0, grupos: [...new Set(items.flatMap(it => musculos(it.ex)))] };
+      try { entry.evo.novos = await somarNoEvo(entry, 1); }
+      catch { delete entry.evo; aviso = ' · não consegui levar para o Evolução'; }
+    }
     try { usar(await mudarDados(d => { d.logs.push(entry); })); }
-    catch (e) { return setMsg(e.message); }
+    catch (e) { if (entry.evo) somarNoEvo(entry, -1).catch(() => {}); return setMsg(e.message); }
     finally { salvando.current = false; }
     setDrafts(all => { const a = { ...all }; delete a[dkey]; return a; });
     if (cur !== CARDIO) setDay(d => { const a = { ...d }; delete a[user]; return a; });
     setTrocando(null);
-    setMsg((cur === CARDIO ? 'Cardio salvo ✓' : 'Treino salvo ✓') + (extra.kcal ? ` · ≈ ${extra.kcal} kcal` : ''));
+    setMsg((cur === CARDIO ? 'Cardio salvo ✓' : 'Treino salvo ✓') + (extra.kcal ? ` · ≈ ${extra.kcal} kcal` : '') + (entry.evo ? ' · no Evolução' : '') + aviso);
   }
 
-  function remove(id) {
+  async function remove(id) {
     if (sure !== id) { setSure(id); setTimeout(() => setSure(x => (x === id ? null : x)), 3000); return; }
     setSure(null);
-    mudarDados(d => { d.logs = d.logs.filter(x => x.id !== id); }).then(usar).catch(e => setMsg(e.message));
+    const l = logs.find(x => x.id === id);
+    try { usar(await mudarDados(d => { d.logs = d.logs.filter(x => x.id !== id); })); }
+    catch (e) { return setMsg(e.message); }
+    if (l?.evo && meu) somarNoEvo(l, -1).then(() => setMsg('Apagado, e descontado do Evolução')).catch(() => setMsg('Apagado, mas não consegui descontar do Evolução'));
   }
 
   if (!fontsOk || !ready) return <View style={{ flex: 1, backgroundColor: c.red }} />;
@@ -216,7 +258,12 @@ function Main() {
   const mine = logs.filter(l => l.user === user).sort((a, b) => b.ts - a.ts).slice(0, 20);
   const lastCardio = logs.filter(l => l.user === user && l.day === 'CARDIO').sort((a, b) => b.ts - a.ts)[0];
 
-  const pesoCampo = (
+  const pesoCampo = pesoEvo ? (
+    <View style={s.resumoLinha}>
+      <Text style={s.resumoLbl}>Seu peso</Text>
+      <Text style={s.body}><Text style={{ fontFamily: F.b }}>{String(pesoEvo.kg).replace('.', ',')} kg</Text>  <Text style={s.hint}>do Evolução, {fmtDate(pesoEvo.date)}</Text></Text>
+    </View>
+  ) : (
     <View style={s.resumoLinha}>
       <Text style={s.resumoLbl}>Seu peso</Text>
       <Field c={c} s={s} value={cfg.peso ? String(cfg.peso) : ''} placeholder="—" unit="kg" keyboardType="decimal-pad" small
@@ -286,7 +333,7 @@ function Main() {
               <View style={s.resumo}>
                 {pesoCampo}
                 <Text style={s.body}>
-                  {!cfg.peso ? 'Informe seu peso para estimar as calorias.'
+                  {!peso ? (meu ? 'Registre seu peso no app Evolução (ou anote aqui) para estimar as calorias.' : 'Informe seu peso para estimar as calorias.')
                     : !dr.tipo || !dr.min ? 'Escolha o cardio e o tempo para estimar as calorias.'
                     : <>Gasto estimado: <Text style={s.kcal}>≈ {kcalCardio} kcal</Text></>}
                 </Text>
@@ -390,7 +437,7 @@ function Main() {
                   {dr.dur ? 'Duração que você informou.' : minAuto ? 'Contada desde a primeira série anotada. Pode corrigir.' : series ? 'Estimada pelas séries (2,5 min cada). Pode corrigir.' : 'Começa a contar na primeira série anotada.'}
                 </Text>
                 <Text style={[s.body, { marginTop: 6 }]}>
-                  {!cfg.peso ? 'Informe seu peso para estimar as calorias.'
+                  {!peso ? (meu ? 'Registre seu peso no app Evolução (ou anote aqui) para estimar as calorias.' : 'Informe seu peso para estimar as calorias.')
                     : !series ? 'Anote as séries para estimar as calorias.'
                     : <>Gasto estimado: <Text style={s.kcal}>≈ {kcalTreino} kcal</Text></>}
                 </Text>
