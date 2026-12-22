@@ -8,6 +8,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFonts, Archivo_400Regular, Archivo_700Bold, Archivo_800ExtraBold } from '@expo-google-fonts/archivo';
 import { PLANS, CARDIO, CTYPES } from './src/data';
 import Figure from './src/Figure';
+import { ler, mudar } from './src/hub';
+
+const mudarLogs = async fn => (await mudar('treino', () => ({ logs: [] }), d => { d.logs = fn(d.logs); })).logs;
 
 const LIGHT = { bg: '#ffffff', ink: '#111111', soft: '#f2f2f2', line: '#dcdcdc', mute: '#666666', red: '#e4002b' };
 const DARK = { bg: '#0e0e0e', ink: '#f2f2f2', soft: '#1c1c1c', line: '#333333', mute: '#9a9a9a', red: '#e4002b' };
@@ -54,7 +57,8 @@ function Main() {
       setUser(PLANS[st.user] ? st.user : 'lucas');
       setDay(st.day || {});
       setDrafts(st.drafts || {});
-      setLogs(await load('treino.logs', []));
+      const d = await ler('treino');
+      setLogs(d.dados ? d.dados.logs : []);
       setReady(true);
     })();
   }, []);
@@ -90,7 +94,15 @@ function Main() {
   function pickUser(u) { setUser(u); setMsg(''); setSure(null); scroller.current?.scrollTo({ y: 0, animated: false }); }
   function pickDay(id) { setDay(d => ({ ...d, [user]: id })); setMsg(''); scroller.current?.scrollTo({ y: 0, animated: false }); }
 
-  function save() {
+  useEffect(() => {
+    const ver = () => { if (!document.hidden) ler('treino').then(d => d.dados && setLogs(d.dados.logs)).catch(() => {}); };
+    document.addEventListener('visibilitychange', ver);
+    return () => document.removeEventListener('visibilitychange', ver);
+  }, []);
+
+  const salvando = useRef(false);
+  async function save() {
+    if (salvando.current) return;
     let items;
     if (cur === CARDIO) {
       if (!dr.tipo) return setMsg('Escolha qual cardio você fez.');
@@ -105,8 +117,10 @@ function Main() {
       if (!items.length) return setMsg('Preencha ou marque pelo menos uma série.');
     }
     const entry = { id: user + '-' + Date.now(), user, day: cur.id, date: today(), ts: Date.now(), items };
-    const next = [...logs, entry];
-    setLogs(next); keep('treino.logs', next);
+    salvando.current = true; setMsg('Salvando…');
+    try { setLogs(await mudarLogs(l => [...l, entry])); }
+    catch (e) { return setMsg(e.message); }
+    finally { salvando.current = false; }
     setDrafts(all => { const a = { ...all }; delete a[dkey]; return a; });
     if (cur !== CARDIO) setDay(d => { const a = { ...d }; delete a[user]; return a; });
     setMsg(cur === CARDIO ? 'Cardio salvo ✓' : 'Treino salvo ✓');
@@ -114,8 +128,8 @@ function Main() {
 
   function remove(id) {
     if (sure !== id) { setSure(id); setTimeout(() => setSure(x => (x === id ? null : x)), 3000); return; }
-    const next = logs.filter(l => l.id !== id);
-    setLogs(next); keep('treino.logs', next); setSure(null);
+    setSure(null);
+    mudarLogs(l => l.filter(x => x.id !== id)).then(setLogs).catch(e => setMsg(e.message));
   }
 
   if (!fontsOk || !ready) return <View style={{ flex: 1, backgroundColor: c.red }} />;
@@ -139,7 +153,7 @@ function Main() {
       </SafeAreaView>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView ref={scroller} contentContainerStyle={s.main} keyboardShouldPersistTaps="handled">
+        <ScrollView testID="tela-treino" ref={scroller} contentContainerStyle={s.main} keyboardShouldPersistTaps="handled">
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
             {tabs.map(d => {
               const on = d.id === cur.id, cardio = d === CARDIO;
@@ -182,7 +196,7 @@ function Main() {
                 {lastCardio ? 'Último cardio: ' + fmtDate(lastCardio.date) + ', ' + cardioText(lastCardio) : 'Nenhum cardio salvo ainda.'}
               </Text>
             </View>
-          ) : cur.ex.map(([name, n, reps, fig], i) => {
+          ) : <View testID="exercicios">{cur.ex.map(([name, n, reps, fig], i) => {
             const last = lastFor(name);
             return (
               <View key={cur.id + i} style={s.ex}>
@@ -214,11 +228,11 @@ function Main() {
                 })}
               </View>
             );
-          })}
+          })}</View>}
 
           <View style={[s.head, { marginTop: 28 }]}>
             <Text style={s.h2}>Histórico</Text>
-            <Text style={s.hint}>Salvo neste celular</Text>
+            <Text style={s.hint}>Salvo no hub</Text>
           </View>
           {!mine.length && <Text style={[s.hint, { paddingVertical: 10 }]}>Nenhum treino salvo ainda.</Text>}
           {mine.map(l => {

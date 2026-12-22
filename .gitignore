@@ -36,6 +36,9 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# arquivos do servidor do hub (login): ficam só neste computador, o repositório é público
+hub-servidor/
+
 # generated native folders
 /ios
 /android
