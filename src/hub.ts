@@ -47,6 +47,12 @@ export async function gravar<T>(app: string, v: number, dados: T): Promise<numbe
   if (!r.ok) throw await falha(r);
   return (await r.json()).v;
 }
+/** Quem entrou no hub: { login, nome }. */
+export async function quemSou(): Promise<{ login: string; nome: string }> {
+  const r = await pedir('/api/eu');
+  if (!r.ok) throw new Error('Não consegui saber quem entrou no hub.');
+  return r.json();
+}
 const fila: Record<string, Promise<unknown>> = {};
 export function mudar<T>(app: string, inicial: () => T, fn: (d: T) => void): Promise<T> {
   const p = (fila[app] || Promise.resolve()).catch(() => {}).then(async () => {

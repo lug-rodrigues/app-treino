@@ -48,7 +48,7 @@ export const FIG = {
 // Cada exercício: [nome, séries, repetições, boneco].
 // As chaves "lucas" e "esposa" ficam assim para não perder dados salvos.
 export const PLANS = {
-  lucas: {name: 'Lucas', days: [
+  lucas: {name: 'Lucas', logins: ['lucas', 'liam'], days: [
     {id:'A', title:'Treino A', focus:'Peito e tríceps', ex:[
       ['Supino reto com barra',4,'8–10','supino'],['Supino inclinado com halteres',3,'10','inclinado'],['Crucifixo na máquina (peck deck)',3,'12','peck'],
       ['Crossover na polia',3,'12','cross'],['Tríceps testa',3,'10','testa'],['Tríceps na polia com corda',3,'12','corda'],['Tríceps francês com halter',3,'12','frances']]},
@@ -62,7 +62,7 @@ export const PLANS = {
       ['Desenvolvimento com halteres',4,'10','desenv'],['Elevação lateral',4,'12–15','lateral'],['Elevação frontal',3,'12','frontal'],
       ['Crucifixo invertido',3,'12','invertido'],['Encolhimento com halteres',3,'12','encolhe'],['Abdominal infra',3,'15','infra'],['Prancha (segundos)',3,'45s','prancha']]},
   ]},
-  esposa: {name: 'Beatriz', days: [
+  esposa: {name: 'Beatriz', logins: ['beatriz', 'bia'], days: [
     {id:'I1', title:'Inferiores 1', focus:'Quadríceps e glúteo', ex:[
       ['Agachamento goblet (com halter)',3,'12','goblet'],['Leg press 45°',3,'12','legpress'],['Cadeira extensora',3,'12','extensora'],
       ['Agachamento sumô com halter',3,'12','sumo'],['Glúteo na polia (coice)',3,'12 cada','coice'],['Cadeira adutora',3,'15','adutora'],['Panturrilha sentada',3,'15','pantSent']]},

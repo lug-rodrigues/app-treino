@@ -32,9 +32,11 @@ function Pose({ s, gear, stroke, gearColor, head, ghost }) {
   );
 }
 
-export default function Figure({ name, size = 104, c }) {
-  const f = FIG[name];
-  if (!f) return null;
+export default function Figure({ name, gear, size = 104, c }) {
+  const f0 = FIG[name];
+  if (!f0) return null;
+  // "gear" troca o que vai na mão (ex.: o mesmo supino com halteres em vez de barra).
+  const f = gear === undefined ? f0 : { ...f0, g: gear };
   return (
     <Svg width={size} height={size} viewBox="0 -14 120 122" style={{ backgroundColor: c.soft, borderRadius: 10 }}>
       <Line x1={0} y1={104} x2={120} y2={104} stroke={c.mute} strokeWidth={1.5} />
